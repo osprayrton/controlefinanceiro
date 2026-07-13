@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Réguas · Controle Financeiro Pessoal</title>
+
+<!-- PWA: permite "Instalar app" no computador e "Adicionar à tela de início" no tablet -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14161a">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Réguas">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+
+<!-- Firebase (Firestore) — usado para sincronizar em tempo real entre computador e tablet -->
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<style>
+  :root{
+    --bg:#14161a;
+    --surface:#1c1f26;
+    --surface-2:#242830;
+    --border:#31363f;
+    --text:#e8e9ec;
+    --muted:#8b92a3;
+    --accent:#3ecf8e;
+    --accent-dim:#2a8f63;
+    --warn:#e8b339;
+    --danger:#e5484d;
+    --paid:#3ecf8e;
+    --shadow: 0 8px 24px rgba(0,0,0,.35);
+    --radius: 10px;
+  }
+  html[data-theme="light"]{
+    --bg:#f3f4f7;
+    --surface:#ffffff;
+    --surface-2:#eef0f4;
+    --border:#dcdfe5;
+    --text:#1a1d23;
+    --muted:#666f80;
+    --accent:#0f9d6f;
+    --accent-dim:#0c7d59;
+    --warn:#a86a05;
+    --danger:#c22a35;
+    --paid:#0f9d6f;
+    --shadow: 0 8px 24px rgba(20,22,26,.08);
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Inter',system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    transition:background .25s ease,color .25s ease;
+  }
+  h1,h2,h3,.display{font-family:'Space Grotesk',sans-serif;}
+  .num, .money, table td.num{font-family:'JetBrains Mono',monospace; font-variant-numeric: tabular-nums;}
+  a{color:inherit;}
+  ::selection{background:var(--accent); color:#0b0d10;}
+
+  /* ---------- layout shell ---------- */
+  .app{display:flex; min-height:100vh;}
+  .sidebar{
+    width:220px; flex-shrink:0;
+    background:var(--surface);
+    border-right:1px solid var(--border);
+    display:flex; flex-direction:column;
+    padding:22px 14px;
+    position:sticky; top:0; height:100vh;
+  }
+  .brand{display:flex; align-items:center; gap:10px; padding:0 8px 22px 8px; border-bottom:1px solid var(--border); margin-bottom:18px;}
+  .brand .mark{
+    width:30px;height:30px;border-radius:8px;
+    background:linear-gradient(135deg,var(--accent),var(--accent-dim));
+    display:flex;align-items:center;justify-content:center;
+    font-weight:700; color:#08130f; font-size:15px; font-family:'Space Grotesk',sans-serif;
+  }
+  .brand span{font-weight:600; font-size:15px; letter-spacing:.2px;}
+  nav.tabs{display:flex; flex-direction:column; gap:2px;}
+  nav.tabs button{
+    all:unset; cursor:pointer;
+    display:flex; align-items:center; gap:10px;
+    padding:10px 12px; border-radius:8px;
+    color:var(--muted); font-size:13.5px; font-weight:500;
+  }
+  nav.tabs button:hover{background:var(--surface-2); color:var(--text);}
+  nav.tabs button.active{background:var(--surface-2); color:var(--text);}
+  nav.tabs button.active .dot{background:var(--accent);}
+  nav.tabs button .dot{width:6px;height:6px;border-radius:50%; background:var(--muted); flex-shrink:0;}
+  .sidebar-foot{margin-top:auto; padding-top:14px; border-top:1px solid var(--border);}
+  .theme-toggle{
+    display:flex; align-items:center; justify-content:space-between;
+    background:var(--surface-2); border-radius:20px; padding:4px; cursor:pointer;
+    border:1px solid var(--border);
+  }
+  .theme-toggle span{font-size:11.5px; padding:5px 10px; border-radius:16px; color:var(--muted); font-weight:600;}
+  .theme-toggle span.on{background:var(--bg); color:var(--text);}
+
+  .main{flex:1; padding:28px 34px 60px; max-width:1180px;}
+  .page{display:none;}
+  .page.active{display:block; animation:fade .25s ease;}
+  @keyframes fade{from{opacity:0; transform:translateY(4px);} to{opacity:1; transform:translateY(0);}}
+
+  .page-head{display:flex; align-items:flex-end; justify-content:space-between; margin-bottom:22px; gap:16px; flex-wrap:wrap;}
+  .page-head h1{font-size:22px; margin:0 0 4px; font-weight:600;}
+  .page-head p{margin:0; color:var(--muted); font-size:13px;}
+  .head-actions{display:flex; gap:8px; align-items:center;}
+
+  select, input{
+    background:var(--surface-2); border:1px solid var(--border); color:var(--text);
+    border-radius:8px; padding:8px 10px; font-size:13px; font-family:inherit;
+  }
+  select:focus, input:focus{outline:2px solid var(--accent-dim); outline-offset:1px;}
+
+  .btn{
+    all:unset; cursor:pointer; font-weight:600; font-size:13px;
+    padding:9px 16px; border-radius:8px; text-align:center;
+  }
+  .btn-primary{background:var(--accent); color:#08130f;}
+  .btn-primary:hover{background:var(--accent-dim); color:#fff;}
+  .btn-ghost{background:var(--surface-2); color:var(--text); border:1px solid var(--border);}
+  .btn-ghost:hover{border-color:var(--muted);}
+  .btn-sm{padding:5px 10px; font-size:12px;}
+  .btn-danger-text{all:unset; cursor:pointer; color:var(--danger); font-size:12px; font-weight:600;}
+
+  /* ---------- cards & grid ---------- */
+  .grid{display:grid; gap:16px;}
+  .grid-4{grid-template-columns:repeat(4,1fr);}
+  .grid-3{grid-template-columns:2fr 1fr;}
+  .grid-2{grid-template-columns:1fr 1fr;}
+  @media(max-width:980px){.grid-4{grid-template-columns:repeat(2,1fr);} .grid-3{grid-template-columns:1fr;} .grid-2{grid-template-columns:1fr;}}
+
+  .card{
+    background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+    padding:18px 20px;
+  }
+  .card h3{margin:0 0 14px; font-size:13px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.06em;}
+  .kpi .label{font-size:12px; color:var(--muted); margin-bottom:8px; display:flex; align-items:center; gap:6px;}
+  .kpi .value{font-size:25px; font-weight:600; font-family:'JetBrains Mono',monospace;}
+  .kpi .value.up{color:var(--accent);}
+  .kpi .value.down{color:var(--danger);}
+  .kpi .sub{font-size:11.5px; color:var(--muted); margin-top:6px;}
+
+  /* thermometer / signature element */
+  .thermo-wrap{display:flex; gap:22px; align-items:center;}
+  .thermo{
+    width:34px; height:180px; border-radius:20px; background:var(--surface-2);
+    border:1px solid var(--border); position:relative; overflow:hidden; flex-shrink:0;
+  }
+  .thermo .fill{
+    position:absolute; bottom:0; left:0; right:0;
+    background:linear-gradient(180deg, var(--accent), var(--accent-dim));
+    border-radius:0 0 20px 20px;
+    transition:height .6s cubic-bezier(.4,0,.2,1);
+  }
+  .thermo .fill::after{
+    content:''; position:absolute; top:0; left:0; right:0; height:3px; background:rgba(255,255,255,.35);
+  }
+  .thermo-labels{font-size:12px; color:var(--muted); line-height:1.8;}
+  .thermo-labels b{color:var(--text); font-family:'JetBrains Mono',monospace; font-size:14px;}
+
+  /* status pill */
+  .status{display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:20px; font-size:11.5px; font-weight:700; letter-spacing:.02em;}
+  .status.pago{background:rgba(62,207,142,.15); color:var(--paid);}
+  .status.apagar{background:rgba(232,179,57,.15); color:var(--warn);}
+  .status.atrasado{background:rgba(229,72,77,.15); color:var(--danger);}
+
+  /* table */
+  table{width:100%; border-collapse:collapse; font-size:13px;}
+  thead th{
+    text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.05em;
+    color:var(--muted); padding:0 10px 10px; border-bottom:1px solid var(--border); font-weight:600;
+  }
+  tbody td{padding:12px 10px; border-bottom:1px solid var(--border); vertical-align:middle;}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr{border-left:3px solid transparent;}
+  tbody tr.row-pago{border-left-color:var(--paid);}
+  tbody tr.row-apagar{border-left-color:var(--warn);}
+  tbody tr.row-atrasado{border-left-color:var(--danger);}
+  .muted{color:var(--muted);}
+  .tag{background:var(--surface-2); border:1px solid var(--border); padding:3px 8px; border-radius:6px; font-size:11px; color:var(--muted);}
+
+  .empty{padding:40px 10px; text-align:center; color:var(--muted); font-size:13px;}
+  .empty b{display:block; color:var(--text); font-size:14.5px; margin-bottom:4px; font-family:'Space Grotesk',sans-serif;}
+
+  /* modal / form */
+  .overlay{
+    position:fixed; inset:0; background:rgba(6,7,9,.55); backdrop-filter:blur(2px);
+    display:none; align-items:center; justify-content:center; z-index:50; padding:20px;
+  }
+  .overlay.active{display:flex;}
+  .modal{
+    background:var(--surface); border:1px solid var(--border); border-radius:14px;
+    width:100%; max-width:460px; padding:24px; box-shadow:var(--shadow);
+    max-height:90vh; overflow-y:auto;
+  }
+  .modal h2{margin:0 0 18px; font-size:17px;}
+  .field{margin-bottom:14px;}
+  .field label{display:block; font-size:12px; color:var(--muted); margin-bottom:6px; font-weight:500;}
+  .field input, .field select{width:100%;}
+  .field-row{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .modal-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:20px;}
+  .segmented{display:flex; gap:6px;}
+  .segmented button{
+    all:unset; cursor:pointer; flex:1; text-align:center; padding:8px; font-size:12.5px;
+    border:1px solid var(--border); border-radius:7px; color:var(--muted); font-weight:600;
+  }
+  .segmented button.sel{background:var(--accent); color:#08130f; border-color:var(--accent);}
+
+  .chart-box{position:relative; height:260px;}
+
+  .insight{
+    display:flex; gap:12px; padding:14px; border-radius:9px; background:var(--surface-2);
+    border:1px solid var(--border); margin-bottom:10px; font-size:13px; line-height:1.5;
+  }
+  .insight .ic{font-size:17px; flex-shrink:0;}
+  .insight b{font-family:'Space Grotesk',sans-serif;}
+
+  .toolbar{display:flex; gap:8px; flex-wrap:wrap;}
+  ::-webkit-scrollbar{width:10px; height:10px;}
+  ::-webkit-scrollbar-thumb{background:var(--surface-2); border-radius:6px; border:2px solid var(--bg);}
+
+  @media(max-width:760px){
+    .app{flex-direction:column;}
+    .sidebar{width:100%; height:auto; position:relative; flex-direction:row; overflow-x:auto; padding:12px;}
+    .brand{display:none;}
+    nav.tabs{flex-direction:row;}
+    .sidebar-foot{display:none;}
+    .main{padding:18px;}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="brand"><div class="mark">R$</div><span>Réguas</span></div>
+    <nav class="tabs" id="navTabs">
+      <button data-page="dashboard" class="active"><span class="dot"></span>Dashboard</button>
+      <button data-page="pagar"><span class="dot"></span>Contas a pagar</button>
+      <button data-page="receber"><span class="dot"></span>Contas a receber</button>
+      <button data-page="relatorios"><span class="dot"></span>Relatórios</button>
+      <button data-page="dados"><span class="dot"></span>Configuração</button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="theme-toggle" id="themeToggle">
+        <span id="lblDark" class="on">Escuro</span>
+        <span id="lblLight">Claro</span>
+      </div>
+      <div id="syncStatus" style="font-size:11px; color:var(--muted); margin-top:10px; text-align:center;">Carregando…</div>
+    </div>
+  </aside>
+
+  <main class="main">
+
+    <!-- ============ DASHBOARD ============ -->
+    <section class="page active" id="page-dashboard">
+      <div class="page-head">
+        <div>
+          <h1>Visão geral</h1>
+          <p>Resumo do mês selecionado — pago, a pagar e saldo.</p>
+        </div>
+        <div class="head-actions">
+          <select id="dashMonth"></select>
+        </div>
+      </div>
+
+      <div class="grid grid-4" style="margin-bottom:16px;">
+        <div class="card kpi">
+          <div class="label">Recebimentos do mês</div>
+          <div class="value up" id="kpiRecebido">R$ 0,00</div>
+          <div class="sub" id="kpiRecebidoSub">0 lançamentos</div>
+        </div>
+        <div class="card kpi">
+          <div class="label">Total de contas do mês</div>
+          <div class="value" id="kpiTotalContas">R$ 0,00</div>
+          <div class="sub" id="kpiTotalContasSub">0 contas lançadas</div>
+        </div>
+        <div class="card kpi">
+          <div class="label">Já pago</div>
+          <div class="value up" id="kpiPago">R$ 0,00</div>
+          <div class="sub" id="kpiPagoSub">—</div>
+        </div>
+        <div class="card kpi">
+          <div class="label">Ainda a pagar</div>
+          <div class="value down" id="kpiAPagar">R$ 0,00</div>
+          <div class="sub" id="kpiAPagarSub">—</div>
+        </div>
+      </div>
+
+      <div class="grid grid-3" style="margin-bottom:16px;">
+        <div class="card">
+          <h3>Progresso de pagamento do mês</h3>
+          <div class="thermo-wrap">
+            <div class="thermo"><div class="fill" id="thermoFill" style="height:0%"></div></div>
+            <div class="thermo-labels">
+              <div><b id="thermoPct">0%</b> do total já pago</div>
+              <div>Pago: <b id="thermoPago">R$ 0,00</b></div>
+              <div>Restante: <b id="thermoResta">R$ 0,00</b></div>
+              <div>Saldo (receb. − contas): <b id="thermoSaldo">R$ 0,00</b></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Situação das contas</h3>
+          <div class="chart-box" style="height:180px;"><canvas id="chartStatus"></canvas></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Próximos vencimentos</h3>
+        <table>
+          <thead><tr><th>Conta</th><th>Categoria</th><th>Vencimento</th><th>Valor</th><th>Situação</th></tr></thead>
+          <tbody id="dashUpcoming"></tbody>
+        </table>
+        <div class="empty" id="dashUpcomingEmpty" style="display:none;"><b>Nada por aqui</b>Nenhuma conta lançada para este mês ainda.</div>
+      </div>
+    </section>
+
+    <!-- ============ CONTAS A PAGAR ============ -->
+    <section class="page" id="page-pagar">
+      <div class="page-head">
+        <div>
+          <h1>Contas a pagar</h1>
+          <p>Verde = pago · Amarelo = a pagar · Vermelho = atrasado</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-primary" id="btnNovaConta">+ Nova conta</button>
+        </div>
+      </div>
+
+      <div class="toolbar card" style="margin-bottom:16px; padding:12px 16px;">
+        <select id="filtroCategoria">
+          <option value="todas">Todas categorias</option>
+          <option value="fixo">Gastos fixos</option>
+          <option value="variavel">Gastos variáveis</option>
+        </select>
+        <select id="filtroStatus">
+          <option value="todos">Todas situações</option>
+          <option value="pago">Pago</option>
+          <option value="apagar">A pagar</option>
+          <option value="atrasado">Atrasado</option>
+        </select>
+        <select id="filtroMes"></select>
+      </div>
+
+      <div class="card">
+        <table>
+          <thead><tr>
+            <th>Descrição</th><th>Subcategoria</th><th>Pagamento</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th></th>
+          </tr></thead>
+          <tbody id="tabelaContas"></tbody>
+        </table>
+        <div class="empty" id="contasEmpty" style="display:none;">
+          <b>Nenhuma conta cadastrada</b>Clique em "+ Nova conta" para lançar sua primeira conta a pagar.
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ CONTAS A RECEBER ============ -->
+    <section class="page" id="page-receber">
+      <div class="page-head">
+        <div>
+          <h1>Contas a receber</h1>
+          <p>Salário, cachês e qualquer outro recebimento — lance quantos precisar.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-primary" id="btnNovoRecebimento">+ Novo recebimento</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <table>
+          <thead><tr><th>Descrição</th><th>Data</th><th>Valor</th><th></th></tr></thead>
+          <tbody id="tabelaRecebimentos"></tbody>
+        </table>
+        <div class="empty" id="recebEmpty" style="display:none;">
+          <b>Nenhum recebimento cadastrado</b>Lance salário, cachês ou qualquer outra entrada.
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ RELATÓRIOS ============ -->
+    <section class="page" id="page-relatorios">
+      <div class="page-head">
+        <div>
+          <h1>Relatórios & gráficos</h1>
+          <p>Recebimentos x pagamentos, onde você mais gasta, e sugestões de economia.</p>
+        </div>
+        <div class="head-actions">
+          <select id="relMonth"></select>
+        </div>
+      </div>
+
+      <div class="grid grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <h3>Recebimentos x pagamentos (últimos 6 meses)</h3>
+          <div class="chart-box"><canvas id="chartRxP"></canvas></div>
+        </div>
+        <div class="card">
+          <h3>Onde você mais gasta (mês selecionado)</h3>
+          <div class="chart-box"><canvas id="chartCategorias"></canvas></div>
+        </div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Fixos x variáveis</h3>
+          <div class="chart-box" style="height:220px;"><canvas id="chartFixoVar"></canvas></div>
+        </div>
+        <div class="card">
+          <h3>Sugestões de economia</h3>
+          <div id="insights"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ DADOS ============ -->
+    <section class="page" id="page-dados">
+      <div class="page-head">
+        <div>
+          <h1>Configuração & sincronização</h1>
+          <p>Conecte este app a um banco de dados gratuito para editar do computador e do tablet ao mesmo tempo.</p>
+        </div>
+      </div>
+
+      <div class="card" style="max-width:680px; margin-bottom:16px;">
+        <h3>Passo a passo (leva uns 5 minutos, só uma vez)</h3>
+        <ol style="font-size:13.5px; color:var(--muted); line-height:1.9; padding-left:18px; margin:0;">
+          <li>Acesse <b style="color:var(--text);">console.firebase.google.com</b> e crie um projeto gratuito (só precisa de uma conta Google).</li>
+          <li>No menu do projeto, abra <b style="color:var(--text);">Firestore Database</b> → "Criar banco de dados" → modo teste.</li>
+          <li>Vá em <b style="color:var(--text);">Configurações do projeto → Seus apps → Web (ícone &lt;/&gt;)</b> e registre um app.</li>
+          <li>Copie o objeto <code>firebaseConfig</code> mostrado na tela.</li>
+          <li>Abra o arquivo <code>financas.html</code> em um editor de texto simples, ache o bloco marcado
+              <code>===CONFIG-INICIO===</code> e cole seus dados no lugar dos textos "COLE_AQUI".</li>
+          <li>Salve o arquivo. Copie a pasta inteira (financas.html + manifest.json + service-worker.js + ícones)
+              para o outro aparelho — como os dois usam a mesma configuração, eles sincronizam automaticamente.</li>
+        </ol>
+      </div>
+
+      <div class="card" style="max-width:680px; margin-bottom:16px;">
+        <h3>Status da conexão</h3>
+        <p style="font-size:13.5px; color:var(--muted); margin:0;">
+          O indicador na barra lateral (abaixo do botão de tema) mostra se este aparelho está
+          <b style="color:var(--text);">🟢 sincronizado em tempo real</b>, sem conexão, ou se o Firebase
+          ainda não foi configurado.
+        </p>
+      </div>
+
+      <div class="card" style="max-width:680px; margin-bottom:16px;">
+        <h3>Instalar como aplicativo</h3>
+        <p style="font-size:13.5px; color:var(--muted); line-height:1.6; margin:0 0 8px;">
+          Se você hospedar esta pasta em um servidor com HTTPS (por exemplo, Firebase Hosting,
+          Netlify ou GitHub Pages — todos com opção gratuita), o navegador oferece "Instalar app"
+          no computador e "Adicionar à tela de início" no tablet, com ícone próprio e janela sem
+          barra de endereço.
+        </p>
+        <p style="font-size:13.5px; color:var(--muted); line-height:1.6; margin:0;">
+          Abrindo direto do arquivo local (sem hospedar), isso não fica disponível, mas dá pra
+          chegar perto: no Chrome/Edge do computador, use <b style="color:var(--text);">⋮ → Mais
+          ferramentas → Criar atalho</b> marcando "Abrir como janela".
+        </p>
+      </div>
+
+      <div class="card" style="max-width:680px;">
+        <h3>Backup manual (opcional)</h3>
+        <p style="font-size:13.5px; color:var(--muted); line-height:1.6;">
+          Mesmo com a sincronização em tempo real, você pode exportar um arquivo <code>.json</code>
+          com tudo o que foi lançado como cópia extra de segurança.
+        </p>
+        <div class="toolbar" style="margin-top:14px;">
+          <button class="btn btn-primary" id="btnExport">Exportar dados (.json)</button>
+          <button class="btn btn-ghost" id="btnImportTrigger">Importar dados</button>
+          <input type="file" id="fileImport" accept="application/json" style="display:none;">
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ===== MODAL: CONTA A PAGAR ===== -->
+<div class="overlay" id="overlayConta">
+  <div class="modal">
+    <h2 id="tituloModalConta">Nova conta a pagar</h2>
+    <form id="formConta">
+      <input type="hidden" id="contaId">
+      <div class="field">
+        <label>Descrição</label>
+        <input type="text" id="contaDesc" placeholder="Ex: Aluguel apartamento" required>
+      </div>
+      <div class="field">
+        <label>Tipo de gasto</label>
+        <div class="segmented" id="segTipo">
+          <button type="button" data-val="fixo" class="sel">Fixo</button>
+          <button type="button" data-val="variavel">Variável</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Subcategoria</label>
+        <select id="contaSub"></select>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Valor (R$)</label>
+          <input type="number" step="0.01" min="0" id="contaValor" placeholder="0,00" required>
+        </div>
+        <div class="field">
+          <label>Vencimento</label>
+          <input type="date" id="contaVencimento" required>
+        </div>
+      </div>
+      <div class="field">
+        <label>Forma de pagamento</label>
+        <select id="contaForma">
+          <option value="boleto">Boleto</option>
+          <option value="cartao">Cartão de crédito</option>
+          <option value="negociacao">Em negociação</option>
+          <option value="pix">Pix / dinheiro</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Situação</label>
+        <div class="segmented" id="segPago">
+          <button type="button" data-val="nao" class="sel">A pagar</button>
+          <button type="button" data-val="sim">Já paga</button>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btnCancelConta">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Salvar conta</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== MODAL: RECEBIMENTO ===== -->
+<div class="overlay" id="overlayReceb">
+  <div class="modal">
+    <h2>Novo recebimento</h2>
+    <form id="formReceb">
+      <div class="field">
+        <label>Tipo de recebimento</label>
+        <select id="recebTipo">
+          <option value="Salário">Salário</option>
+          <option value="Cachê">Cachê</option>
+          <option value="Freelance">Freelance</option>
+          <option value="Reembolso">Reembolso</option>
+          <option value="Outros">Outros</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Especifique (opcional)</label>
+        <input type="text" id="recebDesc" placeholder="Ex: Cachê show dia 12">
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Valor (R$)</label>
+          <input type="number" step="0.01" min="0" id="recebValor" required>
+        </div>
+        <div class="field">
+          <label>Data</label>
+          <input type="date" id="recebData" required>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btnCancelReceb">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Salvar recebimento</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+/* =========================================================
+   ESTADO (em memória — use Exportar/Importar para persistir)
+   ========================================================= */
+const SUBCATS = {
+  fixo: ['Aluguel','Luz','Água','Telefone','Internet','Condomínio','Seguro','Financiamento','Outros fixos'],
+  variavel: ['Alimentação','Transporte','Lazer','Saúde','Educação','Vestuário','Assinaturas','Mercado','Outros variáveis']
+};
+
+let bills = [];   // {id, desc, tipo, sub, forma, valor, vencimento, pago, dataPagamento}
+let incomes = []; // {id, tipo, desc, valor, data}
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+const todayISO = () => new Date().toISOString().slice(0,10);
+const brl = v => (Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const monthKey = iso => iso.slice(0,7); // YYYY-MM
+const monthLabel = key => {
+  const [y,m] = key.split('-');
+  const names = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  return names[parseInt(m,10)-1] + '/' + y;
+};
+
+/* =========================================================
+   FIREBASE — sincronização em tempo real entre aparelhos
+   =========================================================
+   1) Crie um projeto gratuito em https://console.firebase.google.com
+   2) Ative o "Firestore Database" (modo teste é suficiente para uso pessoal)
+   3) Em "Configurações do projeto" > "Seus apps" > Web (</>), copie o objeto
+      de configuração e cole substituindo os valores abaixo, entre
+      ===CONFIG-INICIO=== e ===CONFIG-FIM===.
+   4) Salve este arquivo e copie a MESMA pasta (financas.html, manifest.json,
+      service-worker.js, ícones) para o outro aparelho — como os dois usam a
+      mesma configuração, eles vão se sincronizar automaticamente.
+   ========================================================= */
+// ===CONFIG-INICIO===
+const firebaseConfig = {
+  apiKey: "COLE_AQUI_SUA_API_KEY",
+  authDomain: "COLE_AQUI.firebaseapp.com",
+  projectId: "COLE_AQUI",
+  storageBucket: "COLE_AQUI.appspot.com",
+  messagingSenderId: "COLE_AQUI",
+  appId: "COLE_AQUI"
+};
+// ===CONFIG-FIM===
+
+const FIREBASE_CONFIGURADO = firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith('COLE_AQUI');
+const DOC_PATH = { collection:'financas-app', doc:'dados' };
+let db = null, docRef = null, unsubscribe = null;
+let applyingRemoteUpdate = false; // evita loop ao receber a própria escrita
+
+const syncEl = () => document.getElementById('syncStatus');
+
+function initFirebase(){
+  if(!FIREBASE_CONFIGURADO){
+    if(syncEl()) syncEl().textContent = '⚠ Firebase não configurado';
+    return false;
+  }
+  try{
+    firebase.initializeApp(firebaseConfig);
+    db = firebase.firestore();
+    docRef = db.collection(DOC_PATH.collection).doc(DOC_PATH.doc);
+    return true;
+  }catch(err){
+    console.error('Erro ao iniciar Firebase', err);
+    if(syncEl()) syncEl().textContent = '⚠ Erro ao conectar';
+    return false;
+  }
+}
+
+function listenRealtime(){
+  if(!docRef) return;
+  if(syncEl()) syncEl().textContent = 'Conectando…';
+  unsubscribe = docRef.onSnapshot(snap=>{
+    if(snap.exists){
+      const data = snap.data();
+      applyingRemoteUpdate = true;
+      bills = data.bills || [];
+      incomes = data.incomes || [];
+      populateMonthSelects();
+      renderContas(); renderRecebimentos(); renderDashboard();
+      if(document.getElementById('page-relatorios').classList.contains('active')) renderRelatorios();
+      applyingRemoteUpdate = false;
+    } else {
+      seedData();
+      saveData();
+    }
+    if(syncEl()) syncEl().textContent = '🟢 Sincronizado em tempo real';
+  }, err=>{
+    console.error('Erro de sincronização', err);
+    if(syncEl()) syncEl().textContent = '🔴 Sem conexão — verifique a internet';
+  });
+}
+
+async function saveData(){
+  if(applyingRemoteUpdate) return; // não reenviar o que acabou de chegar do servidor
+  if(!docRef){
+    if(syncEl()) syncEl().textContent = 'Salvando só nesta sessão (configure o Firebase)';
+    return;
+  }
+  try{
+    await docRef.set({ bills, incomes, atualizadoEm: new Date().toISOString() });
+  }catch(err){
+    console.error('Erro ao salvar dados', err);
+    if(syncEl()) syncEl().textContent = '🔴 Falha ao salvar — use o Exportar como backup';
+  }
+}
+
+/* =========================================================
+   SEED — alguns exemplos para demonstrar o sistema
+   ========================================================= */
+function seedData(){
+  const now = new Date();
+  const ym = now.toISOString().slice(0,7);
+  const mk = (day) => `${ym}-${String(day).padStart(2,'0')}`;
+  bills = [
+    {id:uid(), desc:'Aluguel', tipo:'fixo', sub:'Aluguel', forma:'boleto', valor:1450, vencimento:mk(5), pago:true, dataPagamento:mk(4)},
+    {id:uid(), desc:'Conta de luz', tipo:'fixo', sub:'Luz', forma:'boleto', valor:210.4, vencimento:mk(10), pago:true, dataPagamento:mk(9)},
+    {id:uid(), desc:'Conta de água', tipo:'fixo', sub:'Água', forma:'boleto', valor:98, vencimento:mk(12), pago:false, dataPagamento:null},
+    {id:uid(), desc:'Internet + telefone', tipo:'fixo', sub:'Internet', forma:'cartao', valor:159.9, vencimento:mk(15), pago:false, dataPagamento:null},
+    {id:uid(), desc:'Cartão de crédito', tipo:'variavel', sub:'Outros variáveis', forma:'cartao', valor:640, vencimento:mk(20), pago:false, dataPagamento:null},
+    {id:uid(), desc:'Mercado do mês', tipo:'variavel', sub:'Mercado', forma:'pix', valor:520, vencimento:mk(3), pago:true, dataPagamento:mk(3)},
+    {id:uid(), desc:'Academia', tipo:'variavel', sub:'Saúde', forma:'cartao', valor:99.9, vencimento:mk(8), pago:false, dataPagamento:null},
+  ];
+  incomes = [
+    {id:uid(), tipo:'Salário', desc:'', valor:3800, data:mk(5)},
+    {id:uid(), tipo:'Cachê', desc:'Evento fim de semana', valor:600, data:mk(14)},
+  ];
+}
+
+/* =========================================================
+   NAVEGAÇÃO
+   ========================================================= */
+document.getElementById('navTabs').addEventListener('click', e=>{
+  const btn = e.target.closest('button');
+  if(!btn) return;
+  document.querySelectorAll('#navTabs button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.getElementById('page-'+btn.dataset.page).classList.add('active');
+  if(btn.dataset.page==='dashboard') renderDashboard();
+  if(btn.dataset.page==='pagar') renderContas();
+  if(btn.dataset.page==='receber') renderRecebimentos();
+  if(btn.dataset.page==='relatorios') renderRelatorios();
+});
+
+/* =========================================================
+   TEMA
+   ========================================================= */
+const themeToggle = document.getElementById('themeToggle');
+themeToggle.addEventListener('click', ()=>{
+  const isLight = document.documentElement.getAttribute('data-theme')==='light';
+  document.documentElement.setAttribute('data-theme', isLight? 'dark':'light');
+  document.getElementById('lblDark').classList.toggle('on', isLight);
+  document.getElementById('lblLight').classList.toggle('on', !isLight);
+  renderCharts();
+});
+
+/* =========================================================
+   HELPERS DE STATUS
+   ========================================================= */
+function billStatus(b){
+  if(b.pago) return 'pago';
+  if(b.vencimento < todayISO()) return 'atrasado';
+  return 'apagar';
+}
+function diasAtraso(b){
+  if(billStatus(b)!=='atrasado') return 0;
+  const d1 = new Date(b.vencimento+'T00:00:00');
+  const d2 = new Date(todayISO()+'T00:00:00');
+  return Math.round((d2-d1)/86400000);
+}
+function statusLabel(s){ return {pago:'Pago', apagar:'A pagar', atrasado:'Atrasado'}[s]; }
+
+function allMonthsAvailable(){
+  const set = new Set();
+  bills.forEach(b=>set.add(monthKey(b.vencimento)));
+  incomes.forEach(i=>set.add(monthKey(i.data)));
+  set.add(monthKey(todayISO()));
+  return [...set].sort();
+}
+function populateMonthSelects(){
+  const months = allMonthsAvailable();
+  const cur = monthKey(todayISO());
+  [ 'dashMonth','filtroMes','relMonth' ].forEach(id=>{
+    const el = document.getElementById(id);
+    const prev = el.value;
+    el.innerHTML = (id==='filtroMes' ? '<option value="todos">Todos os meses</option>' : '') +
+      months.map(m=>`<option value="${m}">${monthLabel(m)}</option>`).join('');
+    el.value = months.includes(prev) ? prev : (id==='filtroMes' ? 'todos' : cur);
+  });
+}
+
+/* =========================================================
+   CONTAS A PAGAR — CRUD
+   ========================================================= */
+const overlayConta = document.getElementById('overlayConta');
+const formConta = document.getElementById('formConta');
+let tipoSel = 'fixo', pagoSel = 'nao';
+
+function fillSubcats(){
+  const sel = document.getElementById('contaSub');
+  sel.innerHTML = SUBCATS[tipoSel].map(s=>`<option value="${s}">${s}</option>`).join('');
+}
+document.getElementById('segTipo').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  tipoSel = b.dataset.val;
+  [...b.parentElement.children].forEach(c=>c.classList.remove('sel'));
+  b.classList.add('sel');
+  fillSubcats();
+});
+document.getElementById('segPago').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  pagoSel = b.dataset.val;
+  [...b.parentElement.children].forEach(c=>c.classList.remove('sel'));
+  b.classList.add('sel');
+});
+
+function openContaModal(bill=null){
+  formConta.reset();
+  tipoSel = bill?.tipo || 'fixo';
+  pagoSel = bill?.pago ? 'sim' : 'nao';
+  document.querySelectorAll('#segTipo button').forEach(b=>b.classList.toggle('sel', b.dataset.val===tipoSel));
+  document.querySelectorAll('#segPago button').forEach(b=>b.classList.toggle('sel', b.dataset.val===pagoSel));
+  fillSubcats();
+  document.getElementById('tituloModalConta').textContent = bill ? 'Editar conta' : 'Nova conta a pagar';
+  document.getElementById('contaId').value = bill?.id || '';
+  document.getElementById('contaDesc').value = bill?.desc || '';
+  document.getElementById('contaSub').value = bill?.sub || SUBCATS[tipoSel][0];
+  document.getElementById('contaValor').value = bill?.valor || '';
+  document.getElementById('contaVencimento').value = bill?.vencimento || todayISO();
+  document.getElementById('contaForma').value = bill?.forma || 'boleto';
+  overlayConta.classList.add('active');
+}
+document.getElementById('btnNovaConta').addEventListener('click', ()=>openContaModal());
+document.getElementById('btnCancelConta').addEventListener('click', ()=>overlayConta.classList.remove('active'));
+overlayConta.addEventListener('click', e=>{ if(e.target===overlayConta) overlayConta.classList.remove('active'); });
+
+formConta.addEventListener('submit', async e=>{
+  e.preventDefault();
+  const id = document.getElementById('contaId').value;
+  const data = {
+    desc: document.getElementById('contaDesc').value.trim(),
+    tipo: tipoSel,
+    sub: document.getElementById('contaSub').value,
+    valor: parseFloat(document.getElementById('contaValor').value),
+    vencimento: document.getElementById('contaVencimento').value,
+    forma: document.getElementById('contaForma').value,
+    pago: pagoSel==='sim',
+  };
+  if(id){
+    const b = bills.find(x=>x.id===id);
+    Object.assign(b, data);
+    if(data.pago && !b.dataPagamento) b.dataPagamento = todayISO();
+    if(!data.pago) b.dataPagamento = null;
+  } else {
+    bills.push({id:uid(), ...data, dataPagamento: data.pago ? todayISO() : null});
+  }
+  overlayConta.classList.remove('active');
+  populateMonthSelects();
+  renderContas(); renderDashboard();
+  await saveData();
+});
+
+async function togglePago(id){
+  const b = bills.find(x=>x.id===id);
+  b.pago = !b.pago;
+  b.dataPagamento = b.pago ? todayISO() : null;
+  renderContas(); renderDashboard();
+  await saveData();
+}
+async function excluirConta(id){
+  bills = bills.filter(b=>b.id!==id);
+  renderContas(); renderDashboard(); populateMonthSelects();
+  await saveData();
+}
+window.togglePago = togglePago;
+window.excluirConta = excluirConta;
+window.editarConta = id => openContaModal(bills.find(b=>b.id===id));
+
+function renderContas(){
+  const cat = document.getElementById('filtroCategoria').value;
+  const st = document.getElementById('filtroStatus').value;
+  const mes = document.getElementById('filtroMes').value;
+  let list = [...bills].sort((a,b)=> a.vencimento.localeCompare(b.vencimento));
+  if(cat!=='todas') list = list.filter(b=>b.tipo===cat);
+  if(st!=='todos') list = list.filter(b=>billStatus(b)===st);
+  if(mes && mes!=='todos') list = list.filter(b=>monthKey(b.vencimento)===mes);
+
+  const tbody = document.getElementById('tabelaContas');
+  document.getElementById('contasEmpty').style.display = list.length ? 'none':'block';
+  const formaLabel = {boleto:'Boleto', cartao:'Cartão de crédito', negociacao:'Em negociação', pix:'Pix / dinheiro'};
+
+  tbody.innerHTML = list.map(b=>{
+    const s = billStatus(b);
+    const atraso = diasAtraso(b);
+    return `<tr class="row-${s}">
+      <td><b>${b.desc}</b><div class="muted" style="font-size:11px;">${b.tipo==='fixo'?'Gasto fixo':'Gasto variável'}</div></td>
+      <td><span class="tag">${b.sub}</span></td>
+      <td>${formaLabel[b.forma]}</td>
+      <td class="num">${fmtDate(b.vencimento)}${s==='atrasado' ? `<div style="color:var(--danger); font-size:11px;">${atraso} dia(s) em atraso</div>`:''}</td>
+      <td class="num">${brl(b.valor)}</td>
+      <td>
+        <span class="status ${s}" style="cursor:pointer;" onclick="togglePago('${b.id}')">${statusLabel(s)}</span>
+      </td>
+      <td style="text-align:right; white-space:nowrap;">
+        <button class="btn btn-ghost btn-sm" onclick="editarConta('${b.id}')">Editar</button>
+        <button class="btn-danger-text" onclick="excluirConta('${b.id}')">Excluir</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+function fmtDate(iso){
+  const [y,m,d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+['filtroCategoria','filtroStatus','filtroMes'].forEach(id=>{
+  document.getElementById(id).addEventListener('change', renderContas);
+});
+
+/* =========================================================
+   CONTAS A RECEBER — CRUD
+   ========================================================= */
+const overlayReceb = document.getElementById('overlayReceb');
+const formReceb = document.getElementById('formReceb');
+document.getElementById('btnNovoRecebimento').addEventListener('click', ()=>{
+  formReceb.reset();
+  document.getElementById('recebData').value = todayISO();
+  overlayReceb.classList.add('active');
+});
+document.getElementById('btnCancelReceb').addEventListener('click', ()=>overlayReceb.classList.remove('active'));
+overlayReceb.addEventListener('click', e=>{ if(e.target===overlayReceb) overlayReceb.classList.remove('active'); });
+
+formReceb.addEventListener('submit', async e=>{
+  e.preventDefault();
+  incomes.push({
+    id:uid(),
+    tipo: document.getElementById('recebTipo').value,
+    desc: document.getElementById('recebDesc').value.trim(),
+    valor: parseFloat(document.getElementById('recebValor').value),
+    data: document.getElementById('recebData').value,
+  });
+  overlayReceb.classList.remove('active');
+  populateMonthSelects();
+  renderRecebimentos(); renderDashboard();
+  await saveData();
+});
+window.excluirRecebimento = async id => {
+  incomes = incomes.filter(i=>i.id!==id);
+  renderRecebimentos(); renderDashboard(); populateMonthSelects();
+  await saveData();
+};
+function renderRecebimentos(){
+  const list = [...incomes].sort((a,b)=>b.data.localeCompare(a.data));
+  document.getElementById('recebEmpty').style.display = list.length ? 'none':'block';
+  document.getElementById('tabelaRecebimentos').innerHTML = list.map(i=>`
+    <tr>
+      <td><b>${i.tipo}</b>${i.desc? `<div class="muted" style="font-size:11px;">${i.desc}</div>`:''}</td>
+      <td class="num">${fmtDate(i.data)}</td>
+      <td class="num">${brl(i.valor)}</td>
+      <td style="text-align:right;"><button class="btn-danger-text" onclick="excluirRecebimento('${i.id}')">Excluir</button></td>
+    </tr>`).join('');
+}
+
+/* =========================================================
+   DASHBOARD
+   ========================================================= */
+document.getElementById('dashMonth').addEventListener('change', renderDashboard);
+
+function renderDashboard(){
+  const mes = document.getElementById('dashMonth').value;
+  const billsMes = bills.filter(b=>monthKey(b.vencimento)===mes);
+  const incomesMes = incomes.filter(i=>monthKey(i.data)===mes);
+
+  const totalReceb = incomesMes.reduce((s,i)=>s+i.valor,0);
+  const totalContas = billsMes.reduce((s,b)=>s+b.valor,0);
+  const pago = billsMes.filter(b=>b.pago).reduce((s,b)=>s+b.valor,0);
+  const aPagar = totalContas - pago;
+  const pct = totalContas>0 ? Math.round((pago/totalContas)*100) : 0;
+
+  document.getElementById('kpiRecebido').textContent = brl(totalReceb);
+  document.getElementById('kpiRecebidoSub').textContent = `${incomesMes.length} lançamento(s)`;
+  document.getElementById('kpiTotalContas').textContent = brl(totalContas);
+  document.getElementById('kpiTotalContasSub').textContent = `${billsMes.length} conta(s) lançada(s)`;
+  document.getElementById('kpiPago').textContent = brl(pago);
+  document.getElementById('kpiPagoSub').textContent = `${billsMes.filter(b=>b.pago).length} conta(s) quitada(s)`;
+  document.getElementById('kpiAPagar').textContent = brl(aPagar);
+  const atrasadas = billsMes.filter(b=>billStatus(b)==='atrasado').length;
+  document.getElementById('kpiAPagarSub').textContent = atrasadas ? `${atrasadas} em atraso` : 'Nenhuma em atraso';
+
+  document.getElementById('thermoFill').style.height = pct+'%';
+  document.getElementById('thermoPct').textContent = pct+'%';
+  document.getElementById('thermoPago').textContent = brl(pago);
+  document.getElementById('thermoResta').textContent = brl(aPagar);
+  const saldo = totalReceb - totalContas;
+  const saldoEl = document.getElementById('thermoSaldo');
+  saldoEl.textContent = brl(saldo);
+  saldoEl.style.color = saldo>=0 ? 'var(--accent)' : 'var(--danger)';
+
+  // próximos vencimentos (não pagos, ordenados)
+  const upcoming = billsMes.filter(b=>!b.pago).sort((a,b)=>a.vencimento.localeCompare(b.vencimento)).slice(0,6);
+  document.getElementById('dashUpcomingEmpty').style.display = upcoming.length? 'none':'block';
+  document.getElementById('dashUpcoming').innerHTML = upcoming.map(b=>{
+    const s = billStatus(b);
+    return `<tr class="row-${s}">
+      <td><b>${b.desc}</b></td>
+      <td><span class="tag">${b.sub}</span></td>
+      <td class="num">${fmtDate(b.vencimento)}</td>
+      <td class="num">${brl(b.valor)}</td>
+      <td><span class="status ${s}">${statusLabel(s)}</span></td>
+    </tr>`;
+  }).join('');
+
+  renderStatusChart(billsMes);
+}
+
+/* =========================================================
+   CHARTS (Chart.js)
+   ========================================================= */
+let chartStatus, chartRxP, chartCategorias, chartFixoVar;
+function cssVar(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+function renderStatusChart(billsMes){
+  const ctx = document.getElementById('chartStatus');
+  const pago = billsMes.filter(b=>b.pago).length;
+  const apagar = billsMes.filter(b=>billStatus(b)==='apagar').length;
+  const atrasado = billsMes.filter(b=>billStatus(b)==='atrasado').length;
+  if(chartStatus) chartStatus.destroy();
+  chartStatus = new Chart(ctx, {
+    type:'doughnut',
+    data:{ labels:['Pago','A pagar','Atrasado'],
+      datasets:[{ data:[pago,apagar,atrasado], backgroundColor:[cssVar('--paid'),cssVar('--warn'),cssVar('--danger')], borderWidth:0 }]},
+    options:{ plugins:{legend:{position:'bottom', labels:{color:cssVar('--muted'), boxWidth:10, font:{size:11}}}}, cutout:'65%', maintainAspectRatio:false }
+  });
+}
+
+function last6Months(){
+  const arr=[];
+  const d = new Date();
+  for(let i=5;i>=0;i--){
+    const dt = new Date(d.getFullYear(), d.getMonth()-i, 1);
+    arr.push(dt.toISOString().slice(0,7));
+  }
+  return arr;
+}
+
+function renderRelatorios(){
+  const months = last6Months();
+  const receb = months.map(m=>incomes.filter(i=>monthKey(i.data)===m).reduce((s,i)=>s+i.valor,0));
+  const pag = months.map(m=>bills.filter(b=>monthKey(b.vencimento)===m).reduce((s,b)=>s+b.valor,0));
+
+  const ctx1 = document.getElementById('chartRxP');
+  if(chartRxP) chartRxP.destroy();
+  chartRxP = new Chart(ctx1, {
+    type:'bar',
+    data:{ labels:months.map(monthLabel),
+      datasets:[
+        {label:'Recebimentos', data:receb, backgroundColor:cssVar('--accent'), borderRadius:5},
+        {label:'Pagamentos', data:pag, backgroundColor:cssVar('--danger'), borderRadius:5},
+      ]},
+    options:{ maintainAspectRatio:false,
+      scales:{ x:{ticks:{color:cssVar('--muted')}, grid:{display:false}}, y:{ticks:{color:cssVar('--muted')}, grid:{color:cssVar('--border')}} },
+      plugins:{legend:{labels:{color:cssVar('--muted'), boxWidth:10, font:{size:11}}}}
+    }
+  });
+
+  const mes = document.getElementById('relMonth').value;
+  const billsMes = bills.filter(b=>monthKey(b.vencimento)===mes);
+  const bySub = {};
+  billsMes.forEach(b=>{ bySub[b.sub] = (bySub[b.sub]||0) + b.valor; });
+  const subs = Object.keys(bySub).sort((a,b)=>bySub[b]-bySub[a]);
+
+  const ctx2 = document.getElementById('chartCategorias');
+  if(chartCategorias) chartCategorias.destroy();
+  const palette = ['#3ecf8e','#e8b339','#e5484d','#5b8def','#b57bee','#f08a5d','#4dd0c8','#e05c9c','#9aa5b1'];
+  chartCategorias = new Chart(ctx2, {
+    type:'pie',
+    data:{ labels: subs, datasets:[{ data: subs.map(s=>bySub[s]), backgroundColor: palette, borderWidth:0 }]},
+    options:{ maintainAspectRatio:false, plugins:{legend:{position:'right', labels:{color:cssVar('--muted'), boxWidth:10, font:{size:11}}}} }
+  });
+
+  const fixo = billsMes.filter(b=>b.tipo==='fixo').reduce((s,b)=>s+b.valor,0);
+  const variavel = billsMes.filter(b=>b.tipo==='variavel').reduce((s,b)=>s+b.valor,0);
+  const ctx3 = document.getElementById('chartFixoVar');
+  if(chartFixoVar) chartFixoVar.destroy();
+  chartFixoVar = new Chart(ctx3, {
+    type:'doughnut',
+    data:{ labels:['Fixos','Variáveis'], datasets:[{data:[fixo,variavel], backgroundColor:[cssVar('--accent'), cssVar('--warn')], borderWidth:0}]},
+    options:{ maintainAspectRatio:false, cutout:'60%', plugins:{legend:{position:'bottom', labels:{color:cssVar('--muted'), boxWidth:10, font:{size:11}}}} }
+  });
+
+  renderInsights(billsMes, subs, bySub, fixo, variavel);
+}
+document.getElementById('relMonth').addEventListener('change', renderRelatorios);
+
+function renderInsights(billsMes, subs, bySub, fixo, variavel){
+  const el = document.getElementById('insights');
+  if(!billsMes.length){
+    el.innerHTML = `<div class="insight"><span class="ic">💡</span><div>Lance algumas contas neste mês para ver sugestões personalizadas de economia.</div></div>`;
+    return;
+  }
+  const total = fixo+variavel;
+  const tips = {
+    'Aluguel':'considere negociar o valor no vencimento do contrato ou avaliar um imóvel menor/mais barato na renovação.',
+    'Luz':'troque lâmpadas por LED, desligue aparelhos em standby e avalie o horário de uso de ar-condicionado.',
+    'Água':'verifique vazamentos e reduza o tempo de banho — pequenas mudanças reduzem bastante a conta.',
+    'Telefone':'revise seu plano: pacotes de dados não usados costumam custar mais do que o necessário.',
+    'Internet':'compare outras operadoras da sua região; muitas vezes dá para reduzir sem perder velocidade.',
+    'Mercado':'faça lista antes de ir ao mercado e compare preços entre marcas — evita compras por impulso.',
+    'Lazer':'defina um limite mensal fixo para lazer e acompanhe pelo app antes de gastar.',
+    'Transporte':'avalie caronas, transporte público ou apps de carona compartilhada em trajetos recorrentes.',
+    'Assinaturas':'revise assinaturas ativas — é comum pagar por serviços que você não usa mais.',
+    'Saúde':'planos e academias têm negociação anual; vale ligar e pedir desconto de fidelidade.',
+  };
+  let html = '';
+  const top = subs[0];
+  if(top){
+    const pct = Math.round((bySub[top]/total)*100);
+    html += `<div class="insight"><span class="ic">📊</span><div><b>${top}</b> é onde você mais gasta este mês (${pct}% do total, ${brl(bySub[top])}). ${tips[top] ? 'Sugestão: '+tips[top] : ''}</div></div>`;
+  }
+  if(subs[1]){
+    html += `<div class="insight"><span class="ic">📌</span><div>Em seguida vem <b>${subs[1]}</b>, com ${brl(bySub[subs[1]])}. ${tips[subs[1]] ? tips[subs[1]] : 'Vale acompanhar de perto essa categoria nos próximos meses.'}</div></div>`;
+  }
+  if(variavel > fixo){
+    html += `<div class="insight"><span class="ic">⚠️</span><div>Seus <b>gastos variáveis</b> (${brl(variavel)}) superam os fixos (${brl(fixo)}) este mês. Esse é o grupo mais fácil de reduzir rapidamente — comece por lazer e mercado.</div></div>`;
+  } else {
+    html += `<div class="insight"><span class="ic">✅</span><div>Seus gastos fixos (${brl(fixo)}) dominam o orçamento frente aos variáveis (${brl(variavel)}), o que é saudável — foque em revisar contratos (aluguel, internet, planos) para ganhos de longo prazo.</div></div>`;
+  }
+  const atrasadas = billsMes.filter(b=>billStatus(b)==='atrasado');
+  if(atrasadas.length){
+    const soma = atrasadas.reduce((s,b)=>s+b.valor,0);
+    html += `<div class="insight"><span class="ic">🚨</span><div>Você tem <b>${atrasadas.length} conta(s) em atraso</b> somando ${brl(soma)}. Priorize o pagamento ou negociação delas para evitar juros e multa.</div></div>`;
+  }
+  const cartao = billsMes.filter(b=>b.forma==='cartao').reduce((s,b)=>s+b.valor,0);
+  if(cartao > total*0.4){
+    html += `<div class="insight"><span class="ic">💳</span><div>Uma boa parte das suas contas (${brl(cartao)}) está no <b>cartão de crédito</b>. Fique de olho na fatura para não comprometer o próximo mês.</div></div>`;
+  }
+  el.innerHTML = html;
+}
+
+function renderCharts(){
+  renderDashboard();
+  if(document.getElementById('page-relatorios').classList.contains('active')) renderRelatorios();
+}
+
+/* =========================================================
+   EXPORTAR / IMPORTAR
+   ========================================================= */
+document.getElementById('btnExport').addEventListener('click', ()=>{
+  const data = JSON.stringify({bills, incomes}, null, 2);
+  const blob = new Blob([data], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `financas-${todayISO()}.json`;
+  a.click();
+});
+document.getElementById('btnImportTrigger').addEventListener('click', ()=>document.getElementById('fileImport').click());
+document.getElementById('fileImport').addEventListener('change', e=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = async ()=>{
+    try{
+      const parsed = JSON.parse(reader.result);
+      if(parsed.bills) bills = parsed.bills;
+      if(parsed.incomes) incomes = parsed.incomes;
+      populateMonthSelects();
+      renderContas(); renderRecebimentos(); renderDashboard();
+      await saveData();
+      alert('Dados importados com sucesso!');
+    }catch(err){
+      alert('Não foi possível ler este arquivo. Verifique se é um .json exportado por este sistema.');
+    }
+  };
+  reader.readAsText(file);
+});
+
+/* =========================================================
+   INIT
+   ========================================================= */
+function initApp(){
+  const ok = initFirebase();
+  if(ok){
+    listenRealtime();
+  } else {
+    // Sem Firebase configurado: funciona só nesta sessão, com dados de exemplo
+    seedData();
+  }
+  populateMonthSelects();
+  renderContas();
+  renderRecebimentos();
+  renderDashboard();
+  renderRelatorios();
+}
+initApp();
+
+if('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('service-worker.js').catch(()=>{
+      /* falha silenciosa: comum ao abrir via file:// — não afeta a sincronização */
+    });
+  });
+}
+</script>
+</body>
+</html>
